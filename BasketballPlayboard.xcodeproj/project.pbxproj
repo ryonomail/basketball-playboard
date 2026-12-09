@@ -20,6 +20,7 @@
 		D4C0ECF8030B8F9BEBF2C290 /* CourtEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D04C3CAFF91D0F724D218984 /* CourtEditorView.swift */; };
 		E9DA2FEDB1749AD5F864C73F /* PlayerMarkerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07A6321FD2C03AA71CDF0885 /* PlayerMarkerView.swift */; };
 		F6EE3A17C8A6CA9774134B1B /* VideoExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC184CED852FDE521668D042 /* VideoExporter.swift */; };
+		B2C3D4E5F6A7B8C9D0E1F2A3 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6A7B8C9D0E1F2 /* Localizable.xcstrings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -49,6 +50,7 @@
 		D04C3CAFF91D0F724D218984 /* CourtEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourtEditorView.swift; sourceTree = "<group>"; };
 		D475961A006F11CEA702A830 /* BasketballPlayboardUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BasketballPlayboardUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E2BB693D80B688CC98079666 /* DrawingLine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingLine.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6A7B8C9D0E1F2 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -98,6 +100,7 @@
 				13A0464536F3A37A055C80CA /* Assets.xcassets */,
 				C89D1CC036922ABC065E0BA0 /* BasketballPlayboardApp.swift */,
 				B8758BEF8FBCF342D22D5F6E /* Info.plist */,
+				A1B2C3D4E5F6A7B8C9D0E1F2 /* Localizable.xcstrings */,
 				649F86F3889EB98F0CF6113F /* Court */,
 				10C34B4E00517287EC289867 /* Models */,
 				CA3C3B71B4CA6173630A34D4 /* Views */,
@@ -185,6 +188,7 @@
 			knownRegions = (
 				Base,
 				en,
+				ja,
 			);
 			mainGroup = CF412AF40A0C14FAA8E8642A;
 			minimizedProjectReferenceProxies = 1;
@@ -205,6 +209,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				D4767706DCBAEAA3A5DB4EE6 /* Assets.xcassets in Resources */,
+				B2C3D4E5F6A7B8C9D0E1F2A3 /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

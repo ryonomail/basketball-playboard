@@ -680,7 +680,7 @@ struct CourtEditorView: View {
             needsFacingUpdate = true
             lines = []
         } label: {
-            Text(courtMode == .half ? "Half" : "Full")
+            Text(courtMode == .half ? LocalizedStringKey("Half") : LocalizedStringKey("Full"))
                 .font(.system(size: size * 0.35, weight: .semibold))
                 .foregroundColor(.primary)
                 .frame(width: size * 1.3, height: size)
@@ -717,7 +717,7 @@ struct CourtEditorView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         let play = Play(
-                            name: saveName.isEmpty ? "Play \(playStore.plays.count + 1)" : saveName,
+                            name: saveName.isEmpty ? String(localized: "Play \(playStore.plays.count + 1)") : saveName,
                             snapshots: recordingSnapshots
                         )
                         playStore.save(play)

@@ -39,7 +39,7 @@ REALISTIC COURT:
 - Triple-tap any player to edit jersey number or remove
 
 DESIGNED FOR COACHES:
-No subscriptions. No cloud sync. No complex menus. Basketball Playboard works exactly like the whiteboard you already use — but you can record it, export it, and share it.
+No subscriptions. No cloud sync. No complex menus. Basketball Tactix Board works exactly like the whiteboard you already use — but you can record it, export it, and share it.
 
 Save and load unlimited plays. Build your full playbook on one device.
 
