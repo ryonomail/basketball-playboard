@@ -136,16 +136,29 @@ class VideoExporter {
             UIColor.white.setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
 
-            // Court lines
+            // Court floor (with light shadow) and paint area
             let courtRect = CGRect(x: ox, y: oy, width: courtW, height: courtH)
-            UIColor(white: 0.95, alpha: 1).setFill()
+            ctx.cgContext.saveGState()
+            ctx.cgContext.setShadow(offset: CGSize(width: 0, height: 4), blur: 12,
+                                    color: UIColor.black.withAlphaComponent(0.18).cgColor)
+            Theme.floorUI.setFill()
             ctx.fill(courtRect)
+            ctx.cgContext.restoreGState()
 
-            let courtPath = CourtRenderer(mode: courtMode, isPortrait: true)
-                .path(in: CGRect(origin: .zero, size: CGSize(width: courtW, height: courtH)))
+            let localCourt = CGRect(origin: .zero, size: CGSize(width: courtW, height: courtH))
+            let paintPath = CourtRenderer(mode: courtMode, isPortrait: true, part: .paint).path(in: localCourt)
             ctx.cgContext.saveGState()
             ctx.cgContext.translateBy(x: ox, y: oy)
-            UIColor.black.setStroke()
+            ctx.cgContext.addPath(paintPath.cgPath)
+            ctx.cgContext.setFillColor(Theme.paintUI.cgColor)
+            ctx.cgContext.fillPath()
+            ctx.cgContext.restoreGState()
+
+            // Court lines
+            let courtPath = CourtRenderer(mode: courtMode, isPortrait: true, part: .lines).path(in: localCourt)
+            ctx.cgContext.saveGState()
+            ctx.cgContext.translateBy(x: ox, y: oy)
+            ctx.cgContext.setStrokeColor(Theme.lineUI.cgColor)
             courtPath.cgPath.applyWithBlock { element in
                 let pts = element.pointee
                 switch pts.type {
@@ -180,7 +193,7 @@ class VideoExporter {
                 let segments = 30
                 for player in visiblePlayers {
                     let center = courtToScreen(player.position)
-                    let baseColor: UIColor = player.team == .home ? .systemBlue : .systemRed
+                    let baseColor: UIColor = Theme.teamUI(player.team)
                     for r in (0..<rings).reversed() {
                         let outerR = visionR * CGFloat(r + 1) / CGFloat(rings)
                         let innerR = visionR * CGFloat(r) / CGFloat(rings)
@@ -263,7 +276,7 @@ class VideoExporter {
 
             for player in snapshot.players {
                 let center = courtToScreen(player.position)
-                let color: UIColor = player.team == .home ? .systemBlue : .systemRed
+                let color: UIColor = Theme.teamUI(player.team)
 
                 // Arms
                 color.setStroke()
@@ -284,15 +297,29 @@ class VideoExporter {
                 // Body
                 let bodyRect = CGRect(x: center.x - bodySize/2, y: center.y - bodySize/2,
                                       width: bodySize, height: bodySize)
-                color.setFill()
-                ctx.cgContext.fillEllipse(in: bodyRect)
+                ctx.cgContext.saveGState()
+                ctx.cgContext.addEllipse(in: bodyRect)
+                ctx.cgContext.clip()
+                var hue: CGFloat = 0, sat: CGFloat = 0, bri: CGFloat = 0, alp: CGFloat = 0
+                color.getHue(&hue, saturation: &sat, brightness: &bri, alpha: &alp)
+                let light = UIColor(hue: hue, saturation: sat * 0.65, brightness: min(1, bri * 1.15), alpha: 1)
+                let dark = UIColor(hue: hue, saturation: sat, brightness: bri * 0.8, alpha: 1)
+                if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                             colors: [light.cgColor, color.cgColor, dark.cgColor] as CFArray,
+                                             locations: [0, 0.55, 1]) {
+                    let hl = CGPoint(x: bodyRect.minX + bodySize * 0.35, y: bodyRect.minY + bodySize * 0.3)
+                    ctx.cgContext.drawRadialGradient(gradient, startCenter: hl, startRadius: 0,
+                                                     endCenter: hl, endRadius: bodySize * 0.75,
+                                                     options: [.drawsAfterEndLocation])
+                }
+                ctx.cgContext.restoreGState()
                 UIColor.white.setStroke()
-                ctx.cgContext.setLineWidth(1.5)
+                ctx.cgContext.setLineWidth(2)
                 ctx.cgContext.strokeEllipse(in: bodyRect)
 
                 // Number
                 let attrs: [NSAttributedString.Key: Any] = [
-                    .font: UIFont.systemFont(ofSize: 13, weight: .bold),
+                    .font: UIFont.systemFont(ofSize: 13, weight: .heavy),
                     .foregroundColor: UIColor.white,
                 ]
                 let numStr = player.number as NSString

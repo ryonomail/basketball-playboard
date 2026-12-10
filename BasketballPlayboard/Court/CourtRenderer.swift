@@ -1,4 +1,35 @@
 import SwiftUI
+import UIKit
+
+// MARK: - Theme
+
+/// Shared colors for the editor and video export (SwiftUI Color + UIKit UIColor).
+enum Theme {
+    static let homeUI = UIColor(red: 0.17, green: 0.42, blue: 0.86, alpha: 1)
+    static let awayUI = UIColor(red: 0.86, green: 0.24, blue: 0.22, alpha: 1)
+    static let floorUI = UIColor(red: 0.96, green: 0.90, blue: 0.79, alpha: 1)
+    static let paintUI = UIColor(red: 0.87, green: 0.74, blue: 0.58, alpha: 1)
+    static let lineUI = UIColor(red: 0.37, green: 0.22, blue: 0.12, alpha: 1)
+    static let highlightUI = UIColor(red: 1.0, green: 0.58, blue: 0.0, alpha: 1)
+
+    static let home = Color(uiColor: homeUI)
+    static let away = Color(uiColor: awayUI)
+    static let floor = Color(uiColor: floorUI)
+    static let paint = Color(uiColor: paintUI)
+    static let line = Color(uiColor: lineUI)
+    static let highlight = Color(uiColor: highlightUI)
+
+    static func team(_ team: Team) -> Color { team == .home ? home : away }
+    static func teamUI(_ team: Team) -> UIColor { team == .home ? homeUI : awayUI }
+}
+
+/// Marker geometry in screen points, shared by drawing, hit testing and ball snapping.
+enum MarkerMetrics {
+    static func bodyRadius(_ scale: CGFloat) -> CGFloat { 15 * scale }
+    static func ballRadius(_ scale: CGFloat) -> CGFloat { 14 * scale }
+    /// Distance from body center to the hand (arm tip).
+    static func handReach(_ scale: CGFloat) -> CGFloat { 0.92 * 40 * scale }
+}
 
 enum CourtMode: String, CaseIterable {
     case half
@@ -32,8 +63,11 @@ enum CourtMode: String, CaseIterable {
 }
 
 struct CourtRenderer: Shape {
+    enum Part { case lines, paint }
+
     let mode: CourtMode
     let isPortrait: Bool
+    var part: Part = .lines
 
     private var courtLen: CGFloat { mode.courtLength }
 
@@ -60,6 +94,14 @@ struct CourtRenderer: Shape {
         var path = Path()
         let w = rect.width
         let h = rect.height
+
+        if part == .paint {
+            addPaintArea(&path, w: w, h: h, baseAlong: 0, dir: 1)
+            if mode == .full {
+                addPaintArea(&path, w: w, h: h, baseAlong: 28, dir: -1)
+            }
+            return path
+        }
 
         // Outline
         path.addRect(CGRect(x: 1, y: 1, width: w - 2, height: h - 2))
@@ -144,6 +186,14 @@ struct CourtRenderer: Shape {
             let sp = pt(ca, al(rawAlong), w, h)
             if i == 0 { path.move(to: sp) } else { path.addLine(to: sp) }
         }
+    }
+
+    /// Filled paint (restricted) area: 4.9m wide × 5.8m from the baseline.
+    private func addPaintArea(_ path: inout Path, w: CGFloat, h: CGFloat, baseAlong: CGFloat, dir: CGFloat) {
+        let bx: CGFloat = 7.5
+        let a = pt(bx - 2.45, baseAlong, w, h)
+        let b = pt(bx + 2.45, baseAlong + dir * 5.8, w, h)
+        path.addRect(normalizedRect(a, b))
     }
 
     // MARK: - Drawing Helpers

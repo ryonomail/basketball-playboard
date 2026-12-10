@@ -1,21 +1,29 @@
 import SwiftUI
+import UIKit
 
 struct PlayerMarkerView: View {
     let player: Player
     let isSelected: Bool
     var scale: CGFloat = 1.0
     var showArms: Bool = true
+    var isDragging: Bool = false
+    var isHighlighted: Bool = false
 
-    private var teamColor: Color {
-        player.team == .home ? .blue : .red
-    }
-
-    private var bodySize: CGFloat { 30 * scale }
+    private var teamColor: Color { Theme.team(player.team) }
+    private var bodySize: CGFloat { MarkerMetrics.bodyRadius(scale) * 2 }
     private var armsFrame: CGFloat { 40 * scale }
     private var outerFrame: CGFloat { 90 * scale }
 
     var body: some View {
         ZStack {
+            if isHighlighted {
+                Circle()
+                    .fill(Theme.highlight.opacity(0.28))
+                    .overlay(Circle().stroke(Theme.highlight, lineWidth: 3))
+                    .frame(width: bodySize + 16 * scale, height: bodySize + 16 * scale)
+                    .shadow(color: Theme.highlight.opacity(0.8), radius: 6 * scale)
+            }
+
             if showArms {
                 ArmsShape()
                     .stroke(teamColor, style: StrokeStyle(lineWidth: 5 * scale, lineCap: .round))
@@ -24,19 +32,33 @@ struct PlayerMarkerView: View {
             }
 
             Circle()
-                .fill(teamColor)
+                .fill(
+                    RadialGradient(
+                        colors: [teamColor.mix(with: .white, by: 0.35), teamColor, teamColor.mix(with: .black, by: 0.2)],
+                        center: .init(x: 0.35, y: 0.3),
+                        startRadius: 0,
+                        endRadius: bodySize * 0.75
+                    )
+                )
                 .frame(width: bodySize, height: bodySize)
                 .overlay(
-                    Circle().stroke(isSelected ? Color.yellow : Color.white,
-                                    lineWidth: isSelected ? 3 * scale : 1.5 * scale)
+                    Circle()
+                        .stroke(isSelected ? Theme.highlight : Color.white, lineWidth: isSelected ? 3 : 2)
                 )
                 .overlay(
                     Text(player.number)
-                        .font(.system(size: 14 * scale, weight: .bold, design: .rounded))
+                        .font(.system(size: 14 * scale, weight: .heavy, design: .rounded))
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
+                        .padding(.horizontal, 2 * scale)
                         .foregroundColor(.white)
                 )
         }
-        .shadow(color: .black.opacity(0.3), radius: 2 * scale, x: 0, y: 1)
+        .scaleEffect(isDragging ? 1.12 : 1.0)
+        .shadow(color: .black.opacity(isDragging ? 0.35 : 0.25),
+                radius: (isDragging ? 6 : 2) * scale, x: 0, y: (isDragging ? 4 : 1) * scale)
+        .animation(.spring(response: 0.22, dampingFraction: 0.7), value: isDragging)
+        .animation(.easeOut(duration: 0.15), value: isHighlighted)
         .frame(width: outerFrame, height: outerFrame)
     }
 }
@@ -75,44 +97,95 @@ struct InteractivePlayerView: View {
     var scale: CGFloat = 1.0
     var interactive: Bool = true
     var showArms: Bool = true
+    var isHighlighted: Bool = false
     var onMove: ((CGPoint) -> Void)? = nil
     var onRotate: ((Double) -> Void)? = nil
     var onMoveEnd: (() -> Void)? = nil
 
     @State private var gestureMode: GestureMode = .undecided
+    @State private var grabOffset: CGSize = .zero
+    @State private var rotationOffset: Double = 0
 
     private enum GestureMode {
         case undecided, move, rotate
     }
 
-    private var hitSize: CGFloat { 44 * scale }
-    private var moveThreshold: CGFloat { 12 * scale }
+    private static let armSpread: Double = .pi / 3.2
+
+    private var bodyRadius: CGFloat { MarkerMetrics.bodyRadius(scale) }
+    private var hitRadius: CGFloat { max(28, bodyRadius + 14) }
+    /// Inside this radius a drag always moves the player.
+    private var moveRadius: CGFloat { bodyRadius + 6 * scale }
+    private var handReach: CGFloat { MarkerMetrics.handReach(scale) }
+    private var armHitRadius: CGFloat { max(12, 10 * scale) }
+
+    private func handPoint(_ side: Double, reach: CGFloat) -> CGPoint {
+        let a = player.facing + side * Self.armSpread
+        return CGPoint(x: screenPosition.x + reach * CGFloat(sin(a)),
+                       y: screenPosition.y - reach * CGFloat(cos(a)))
+    }
+
+    /// Body circle plus, when arms are shown, the area around both arms.
+    private var hitShape: Path {
+        var path = Path()
+        path.addEllipse(in: CGRect(x: screenPosition.x - hitRadius, y: screenPosition.y - hitRadius,
+                                   width: hitRadius * 2, height: hitRadius * 2))
+        if showArms {
+            for side in [-1.0, 1.0] {
+                for f: CGFloat in [0.65, 1.0] {
+                    let p = handPoint(side, reach: handReach * f)
+                    path.addEllipse(in: CGRect(x: p.x - armHitRadius, y: p.y - armHitRadius,
+                                               width: armHitRadius * 2, height: armHitRadius * 2))
+                }
+            }
+        }
+        return path
+    }
+
+    private func isNearArm(_ location: CGPoint) -> Bool {
+        guard showArms else { return false }
+        let d = hypot(location.x - screenPosition.x, location.y - screenPosition.y)
+        guard d > moveRadius, d <= handReach + armHitRadius else { return false }
+        let angle = atan2(Double(location.x - screenPosition.x), Double(screenPosition.y - location.y))
+        for side in [-1.0, 1.0] {
+            var diff = angle - (player.facing + side * Self.armSpread)
+            diff = atan2(sin(diff), cos(diff))
+            if abs(diff) < .pi / 5 { return true }
+        }
+        return false
+    }
 
     var body: some View {
-        PlayerMarkerView(player: player, isSelected: isSelected, scale: scale, showArms: showArms)
+        PlayerMarkerView(player: player, isSelected: isSelected, scale: scale, showArms: showArms,
+                         isDragging: gestureMode != .undecided, isHighlighted: isHighlighted)
             .position(screenPosition)
-            .contentShape(Circle().size(width: hitSize, height: hitSize)
-                .offset(x: screenPosition.x - hitSize / 2, y: screenPosition.y - hitSize / 2))
+            .contentShape(hitShape)
             .gesture(
                 interactive ?
-                DragGesture(minimumDistance: 3)
+                DragGesture(minimumDistance: 2)
                     .onChanged { value in
                         if gestureMode == .undecided {
-                            let startDist = hypot(
-                                value.startLocation.x - screenPosition.x,
-                                value.startLocation.y - screenPosition.y
-                            )
-                            gestureMode = startDist > moveThreshold ? .rotate : .move
+                            let start = value.startLocation
+                            if isNearArm(start) {
+                                gestureMode = .rotate
+                                let fingerAngle = atan2(Double(start.x - screenPosition.x), Double(screenPosition.y - start.y))
+                                rotationOffset = player.facing - fingerAngle
+                            } else {
+                                gestureMode = .move
+                                grabOffset = CGSize(width: start.x - screenPosition.x,
+                                                    height: start.y - screenPosition.y)
+                            }
+                            Haptics.grab()
                         }
 
                         switch gestureMode {
                         case .move:
-                            onMove?(value.location)
+                            onMove?(CGPoint(x: value.location.x - grabOffset.width,
+                                            y: value.location.y - grabOffset.height))
                         case .rotate:
-                            let dx = value.location.x - screenPosition.x
-                            let dy = value.location.y - screenPosition.y
-                            let angle = atan2(dx, -dy)
-                            onRotate?(angle)
+                            let dx = Double(value.location.x - screenPosition.x)
+                            let dy = Double(value.location.y - screenPosition.y)
+                            onRotate?(atan2(dx, -dy) + rotationOffset)
                         case .undecided:
                             break
                         }
@@ -122,11 +195,19 @@ struct InteractivePlayerView: View {
                             onMoveEnd?()
                         }
                         gestureMode = .undecided
+                        grabOffset = .zero
                     }
                 : nil
             )
             .allowsHitTesting(interactive)
     }
+}
+
+/// Light haptic feedback used by player and ball drags.
+enum Haptics {
+    static func grab() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+    static func candidate() { UISelectionFeedbackGenerator().selectionChanged() }
+    static func snap() { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
 }
 
 // Vision cone layer rendered on the court with proper 10m scale and gradient
@@ -170,7 +251,7 @@ struct VisionConeLayer: View {
 
             for player in players {
                 let center = screenPos(for: player)
-                let baseColor: Color = player.team == .home ? .blue : .red
+                let baseColor: Color = Theme.team(player.team)
                 let facing = player.facing
 
                 for r in (0..<rings).reversed() {
@@ -205,8 +286,9 @@ struct VisionConeLayer: View {
 struct BallView: View {
     let isSelected: Bool
     var scale: CGFloat = 1.0
+    var isDragging: Bool = false
 
-    private var ballSize: CGFloat { 28 * scale }
+    private var ballSize: CGFloat { MarkerMetrics.ballRadius(scale) * 2 }
 
     var body: some View {
         ZStack {
@@ -258,10 +340,13 @@ struct BallView: View {
 
             if isSelected {
                 Circle()
-                    .stroke(Color.yellow, lineWidth: 3 * scale)
+                    .stroke(Theme.highlight, lineWidth: 3 * scale)
                     .frame(width: ballSize + 6 * scale, height: ballSize + 6 * scale)
             }
         }
-        .shadow(color: .black.opacity(0.3), radius: 2 * scale, x: 0, y: 1)
+        .scaleEffect(isDragging ? 1.15 : 1.0)
+        .shadow(color: .black.opacity(isDragging ? 0.35 : 0.3),
+                radius: (isDragging ? 5 : 2) * scale, x: 0, y: (isDragging ? 3 : 1) * scale)
+        .animation(.spring(response: 0.22, dampingFraction: 0.7), value: isDragging)
     }
 }

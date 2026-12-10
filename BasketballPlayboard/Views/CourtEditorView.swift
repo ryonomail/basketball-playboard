@@ -20,7 +20,10 @@ struct CourtEditorView: View {
     @State private var selectedPlayerID: UUID? = nil
     @State private var draggingBallID: UUID? = nil
     enum HandSide { case left, right }
-    @State private var ballAttachments: [UUID: (playerID: UUID, hand: HandSide, snapAngle: Double?)] = [:]
+    typealias BallAttachment = (playerID: UUID, hand: HandSide, snapAngle: Double?)
+    @State private var ballAttachments: [UUID: BallAttachment] = [:]
+    @State private var snapCandidate: BallAttachment? = nil
+    @State private var ballGrabOffset: CGSize = .zero
     @State private var editingPlayerID: UUID? = nil
     @State private var editingNumber: String = ""
     @State private var showEditAlert: Bool = false
@@ -217,7 +220,7 @@ struct CourtEditorView: View {
                 .font(.system(size: size * 0.35, weight: .bold))
                 .foregroundColor(.white)
                 .frame(width: size, height: size)
-                .background(Color.orange)
+                .background(Theme.highlight)
                 .cornerRadius(size * 0.2)
         }
         .disabled(isRecording)
@@ -243,7 +246,7 @@ struct CourtEditorView: View {
                 .font(.system(size: size * 0.35, weight: .medium))
                 .foregroundColor(.white)
                 .frame(width: size, height: size)
-                .background(showHomeVision ? Color.blue : Color.blue.opacity(0.3))
+                .background(showHomeVision ? Theme.home : Theme.home.opacity(0.3))
                 .cornerRadius(size * 0.2)
         }
         Button {
@@ -254,7 +257,7 @@ struct CourtEditorView: View {
                 .font(.system(size: size * 0.35, weight: .medium))
                 .foregroundColor(.white)
                 .frame(width: size, height: size)
-                .background(showAwayVision ? Color.red : Color.red.opacity(0.3))
+                .background(showAwayVision ? Theme.away : Theme.away.opacity(0.3))
                 .cornerRadius(size * 0.2)
         }
 
@@ -288,7 +291,7 @@ struct CourtEditorView: View {
                 .font(.system(size: size * 0.35, weight: .bold))
                 .foregroundColor(.white)
                 .frame(width: size, height: size)
-                .background(team == .home ? Color.blue : Color.red)
+                .background(Theme.team(team))
                 .cornerRadius(size * 0.2)
         }
     }
@@ -353,17 +356,22 @@ struct CourtEditorView: View {
                 y: (geo.size.height - cs.height) / 2
             )
             // Scale factor: base design is for ~400px court width
-            let courtW = isPortrait ? cs.width : (courtMode == .full ? cs.height : cs.width)
-            let uiScale = max(0.6, min(1.5, courtW / 400)) * CGFloat(playerSizeScale)
+            let uiScale = markerScale(cs: cs, isPortrait: isPortrait)
 
             ZStack {
                 Rectangle()
-                    .fill(Color.white)
+                    .fill(Theme.floor)
+                    .frame(width: cs.width, height: cs.height)
+                    .shadow(color: .black.opacity(0.18), radius: 6, x: 0, y: 2)
+                    .position(x: geo.size.width / 2, y: geo.size.height / 2)
+
+                CourtRenderer(mode: courtMode, isPortrait: isPortrait, part: .paint)
+                    .fill(Theme.paint)
                     .frame(width: cs.width, height: cs.height)
                     .position(x: geo.size.width / 2, y: geo.size.height / 2)
 
-                CourtRenderer(mode: courtMode, isPortrait: isPortrait)
-                    .stroke(Color.black, lineWidth: 1.5)
+                CourtRenderer(mode: courtMode, isPortrait: isPortrait, part: .lines)
+                    .stroke(Theme.line, lineWidth: 2)
                     .frame(width: cs.width, height: cs.height)
                     .position(x: geo.size.width / 2, y: geo.size.height / 2)
 
@@ -394,33 +402,6 @@ struct CourtEditorView: View {
                         .position(x: geo.size.width / 2, y: geo.size.height / 2)
                 }
 
-                // Balls
-                ForEach(balls) { ball in
-                    BallView(isSelected: draggingBallID == ball.id, scale: uiScale)
-                        .position(courtToScreen(ball.position, cs: cs, origin: origin, isPortrait: isPortrait))
-                        .allowsHitTesting(playbackPlay == nil)
-                        .gesture(
-                            DragGesture()
-                                .onChanged { v in
-                                    draggingBallID = ball.id
-                                    ballAttachments[ball.id] = nil
-                                    if let idx = balls.firstIndex(where: { $0.id == ball.id }) {
-                                        balls[idx].position = screenToCourt(v.location, cs: cs, origin: origin, isPortrait: isPortrait)
-                                    }
-                                }
-                                .onEnded { _ in
-                                    snapBallToNearestPlayer(ballID: ball.id, cs: cs, origin: origin, isPortrait: isPortrait)
-                                    draggingBallID = nil
-                                }
-                        )
-                        .onTapGesture(count: 3) {
-                            if balls.count > 1 {
-                                balls.removeAll { $0.id == ball.id }
-                                ballAttachments.removeValue(forKey: ball.id)
-                            }
-                        }
-                }
-
                 // Players
                 ForEach(players) { player in
                     let screenPos = courtToScreen(player.position, cs: cs, origin: origin, isPortrait: isPortrait)
@@ -431,6 +412,7 @@ struct CourtEditorView: View {
                         scale: uiScale,
                         interactive: playbackPlay == nil && editorMode == .move,
                         showArms: showArms,
+                        isHighlighted: snapCandidate?.playerID == player.id,
                         onMove: { location in
                             selectedPlayerID = player.id
                             let newPos = screenToCourt(location, cs: cs, origin: origin, isPortrait: isPortrait)
@@ -453,6 +435,53 @@ struct CourtEditorView: View {
                         showEditAlert = true
                     }
                     .allowsHitTesting(editorMode == .move)
+                }
+
+                // Balls (drawn above players)
+                ForEach(balls) { ball in
+                    let ballScreen = courtToScreen(ball.position, cs: cs, origin: origin, isPortrait: isPortrait)
+                    BallView(isSelected: draggingBallID == ball.id, scale: uiScale, isDragging: draggingBallID == ball.id)
+                        .position(ballScreen)
+                        .contentShape(ballHitShape(center: ballScreen, scale: uiScale, cs: cs, origin: origin, isPortrait: isPortrait))
+                        .allowsHitTesting(playbackPlay == nil)
+                        .gesture(
+                            DragGesture(minimumDistance: 2)
+                                .onChanged { v in
+                                    if draggingBallID != ball.id {
+                                        draggingBallID = ball.id
+                                        ballGrabOffset = CGSize(width: v.startLocation.x - ballScreen.x,
+                                                                height: v.startLocation.y - ballScreen.y)
+                                        ballAttachments[ball.id] = nil
+                                        Haptics.grab()
+                                    }
+                                    let target = CGPoint(x: v.location.x - ballGrabOffset.width,
+                                                         y: v.location.y - ballGrabOffset.height)
+                                    if let idx = balls.firstIndex(where: { $0.id == ball.id }) {
+                                        balls[idx].position = screenToCourt(target, cs: cs, origin: origin, isPortrait: isPortrait)
+                                    }
+                                    let candidate = snapTarget(ballScreen: target, cs: cs, origin: origin, isPortrait: isPortrait)
+                                    if let candidate,
+                                       candidate.playerID != snapCandidate?.playerID || candidate.hand != snapCandidate?.hand {
+                                        Haptics.candidate()
+                                    }
+                                    snapCandidate = candidate
+                                }
+                                .onEnded { _ in
+                                    if let candidate = snapCandidate {
+                                        attachBall(ballID: ball.id, to: candidate, cs: cs, origin: origin, isPortrait: isPortrait)
+                                        Haptics.snap()
+                                    }
+                                    snapCandidate = nil
+                                    draggingBallID = nil
+                                    ballGrabOffset = .zero
+                                }
+                        )
+                        .onTapGesture(count: 3) {
+                            if balls.count > 1 {
+                                balls.removeAll { $0.id == ball.id }
+                                ballAttachments.removeValue(forKey: ball.id)
+                            }
+                        }
                 }
             }
             .contentShape(Rectangle())
@@ -789,55 +818,91 @@ struct CourtEditorView: View {
         selectedPlayerID = nil
     }
 
-    private func handPosition(for player: Player, hand: HandSide, cs: CGSize, origin: CGPoint, isPortrait: Bool) -> CGPoint {
-        let spread: CGFloat = .pi / 3.2
-        let armReach: CGFloat = 0.92 // (bodyR 0.37 + armLen 0.55) normalized
-        let armsFrame: CGFloat = 40.0
-        let pixelDist = armReach * armsFrame
-        let handAngle = hand == .left ? player.facing - spread : player.facing + spread
-        let screenCenter = courtToScreen(player.position, cs: cs, origin: origin, isPortrait: isPortrait)
-        let sx = screenCenter.x + pixelDist * sin(handAngle)
-        let sy = screenCenter.y - pixelDist * cos(handAngle)
-        return screenToCourt(CGPoint(x: sx, y: sy), cs: cs, origin: origin, isPortrait: isPortrait)
+    /// Marker scale for the current court size (same value the views are drawn with).
+    private func markerScale(cs: CGSize, isPortrait: Bool) -> CGFloat {
+        let courtW = isPortrait ? cs.width : (courtMode == .full ? cs.height : cs.width)
+        return max(0.6, min(1.5, courtW / 400)) * CGFloat(playerSizeScale)
     }
 
-    private func snapBallToNearestPlayer(ballID: UUID, cs: CGSize, origin: CGPoint, isPortrait: Bool) {
-        guard let bi = balls.firstIndex(where: { $0.id == ballID }) else { return }
-        let ballPos = balls[bi].position
-        let snapDist: CGFloat = 0.06
+    private func handScreenPosition(for player: Player, hand: HandSide, cs: CGSize, origin: CGPoint, isPortrait: Bool) -> CGPoint {
+        let spread: CGFloat = .pi / 3.2
+        let reach = MarkerMetrics.handReach(markerScale(cs: cs, isPortrait: isPortrait))
+        let handAngle = hand == .left ? player.facing - spread : player.facing + spread
+        let screenCenter = courtToScreen(player.position, cs: cs, origin: origin, isPortrait: isPortrait)
+        return CGPoint(x: screenCenter.x + reach * sin(handAngle),
+                       y: screenCenter.y - reach * cos(handAngle))
+    }
 
+    private func handPosition(for player: Player, hand: HandSide, cs: CGSize, origin: CGPoint, isPortrait: Bool) -> CGPoint {
+        screenToCourt(handScreenPosition(for: player, hand: hand, cs: cs, origin: origin, isPortrait: isPortrait),
+                      cs: cs, origin: origin, isPortrait: isPortrait)
+    }
+
+    /// Distance from a player's center to an attached ball when arms are hidden (ball touches the body).
+    private func bodySnapOffset(scale: CGFloat) -> CGFloat {
+        MarkerMetrics.bodyRadius(scale) + MarkerMetrics.ballRadius(scale) + 4 * scale
+    }
+
+    /// Ball touch area: a generous circle, minus the bodies of nearby players. Ball body only outside move mode.
+    private func ballHitShape(center: CGPoint, scale: CGFloat, cs: CGSize, origin: CGPoint, isPortrait: Bool) -> Path {
+        let ballR = MarkerMetrics.ballRadius(scale)
+        func circle(_ c: CGPoint, _ r: CGFloat) -> CGRect {
+            CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
+        }
+        guard editorMode == .move else { return Path(ellipseIn: circle(center, ballR)) }
+        let hitR = max(24, ballR + 12)
+        let bodyR = MarkerMetrics.bodyRadius(scale)
+        var bodies = Path()
+        for player in players {
+            let p = courtToScreen(player.position, cs: cs, origin: origin, isPortrait: isPortrait)
+            if hypot(p.x - center.x, p.y - center.y) < hitR + bodyR {
+                bodies.addEllipse(in: circle(p, bodyR))
+            }
+        }
+        let area = Path(ellipseIn: circle(center, hitR))
+        return bodies.isEmpty ? area : area.subtracting(bodies)
+    }
+
+    /// Player (and hand) the ball would snap to, judged by on-screen distance.
+    private func snapTarget(ballScreen: CGPoint, cs: CGSize, origin: CGPoint, isPortrait: Bool) -> BallAttachment? {
+        let scale = markerScale(cs: cs, isPortrait: isPortrait)
         if showArms {
-            var closest: (UUID, HandSide, CGFloat)?
+            let range = max(40, 30 * scale)
+            var best: (UUID, HandSide, CGFloat)?
             for player in players {
                 for hand in [HandSide.left, .right] {
-                    let hp = handPosition(for: player, hand: hand, cs: cs, origin: origin, isPortrait: isPortrait)
-                    let d = hypot(hp.x - ballPos.x, hp.y - ballPos.y)
-                    if d < snapDist && (closest == nil || d < closest!.2) {
-                        closest = (player.id, hand, d)
+                    let hp = handScreenPosition(for: player, hand: hand, cs: cs, origin: origin, isPortrait: isPortrait)
+                    let d = hypot(hp.x - ballScreen.x, hp.y - ballScreen.y)
+                    if d < range && (best == nil || d < best!.2) {
+                        best = (player.id, hand, d)
                     }
                 }
             }
-            if let (playerID, hand, _) = closest {
-                ballAttachments[ballID] = (playerID: playerID, hand: hand, snapAngle: nil)
-                guard let snapPlayer = players.first(where: { $0.id == playerID }) else { return }
-                let hp = handPosition(for: snapPlayer, hand: hand, cs: cs, origin: origin, isPortrait: isPortrait)
-                balls[bi].position = hp
-            }
+            guard let best else { return nil }
+            return (playerID: best.0, hand: best.1, snapAngle: nil)
         } else {
-            var closest: (UUID, CGFloat)?
+            let range = bodySnapOffset(scale: scale) + max(24, 18 * scale)
+            var best: (UUID, CGFloat, Double)?
             for player in players {
-                let d = hypot(player.position.x - ballPos.x, player.position.y - ballPos.y)
-                if d < snapDist && (closest == nil || d < closest!.1) {
-                    closest = (player.id, d)
+                let c = courtToScreen(player.position, cs: cs, origin: origin, isPortrait: isPortrait)
+                let dx = ballScreen.x - c.x
+                let dy = ballScreen.y - c.y
+                let d = hypot(dx, dy)
+                if d < range && (best == nil || d < best!.1) {
+                    best = (player.id, d, atan2(Double(dx), Double(-dy)))
                 }
             }
-            if let (playerID, _) = closest {
-                guard let snapPlayer = players.first(where: { $0.id == playerID }) else { return }
-                let angle = calcSnapAngle(for: snapPlayer, ballPos: ballPos, cs: cs, origin: origin, isPortrait: isPortrait)
-                ballAttachments[ballID] = (playerID: playerID, hand: .right, snapAngle: angle)
-                balls[bi].position = bodySnapPositionFromAngle(for: snapPlayer, angle: angle, cs: cs, origin: origin, isPortrait: isPortrait)
-            }
+            guard let best else { return nil }
+            return (playerID: best.0, hand: .right, snapAngle: best.2)
         }
+    }
+
+    private func attachBall(ballID: UUID, to target: BallAttachment, cs: CGSize, origin: CGPoint, isPortrait: Bool) {
+        guard let bi = balls.firstIndex(where: { $0.id == ballID }),
+              let player = players.first(where: { $0.id == target.playerID }) else { return }
+        ballAttachments[ballID] = target
+        balls[bi].position = attachedBallPosition(for: player, hand: target.hand, snapAngle: target.snapAngle,
+                                                  cs: cs, origin: origin, isPortrait: isPortrait)
     }
 
     private func calcSnapAngle(for player: Player, ballPos: CGPoint, cs: CGSize, origin: CGPoint, isPortrait: Bool) -> Double {
@@ -850,7 +915,7 @@ struct CourtEditorView: View {
 
     private func bodySnapPositionFromAngle(for player: Player, angle: Double, cs: CGSize, origin: CGPoint, isPortrait: Bool) -> CGPoint {
         let screenCenter = courtToScreen(player.position, cs: cs, origin: origin, isPortrait: isPortrait)
-        let offset: CGFloat = 34
+        let offset = bodySnapOffset(scale: markerScale(cs: cs, isPortrait: isPortrait))
         let snapScreen = CGPoint(
             x: screenCenter.x + offset * CGFloat(sin(angle)),
             y: screenCenter.y - offset * CGFloat(cos(angle))
