@@ -14,6 +14,8 @@ targets:
     info:
       path: BasketballPlayboard/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UIStatusBarHidden: true
         UIViewControllerBasedStatusBarAppearance: false
         UIApplicationSceneManifest:
@@ -29,8 +31,8 @@ targets:
         INFOPLIST_FILE: BasketballPlayboard/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         SWIFT_VERSION: "5.9"
-        MARKETING_VERSION: "1.1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "1.2.0"
+        CURRENT_PROJECT_VERSION: "2"
         PRODUCT_BUNDLE_IDENTIFIER: com.ryonomail.BasketballPlayboard
         CODE_SIGN_STYLE: Automatic
 
